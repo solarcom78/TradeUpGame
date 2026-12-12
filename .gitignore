@@ -1,0 +1,15 @@
+# Godot 4 generated cache
+godot_project/.godot/
+godot_project/*.translation
+
+# macOS / OS
+.DS_Store
+Thumbs.db
+
+# Blender backup files
+*.blend1
+*.blend2
+
+# Python cache
+__pycache__/
+*.pyc
