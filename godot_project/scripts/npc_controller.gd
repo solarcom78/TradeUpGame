@@ -45,12 +45,71 @@ var _path_idx: int = 0
 var _custom_walk_active: bool = false
 var _on_arrived_cb: Callable = Callable()
 var _paused_for_player: bool = false
+var _school_clock: Node = null
 
 # NPC-to-NPC trade pose & floating bubble state
 var _trade_partner_pos: Vector3 = Vector3.ZERO
 var _bubble_timer: float = 0.0
 var _bubble_duration: float = 4.2
 var _bubble_accent: Color = Color("#FFE066")
+
+
+func _ready() -> void:
+	_connect_school_clock()
+
+
+func _get_school_clock() -> Node:
+	if _school_clock != null and is_instance_valid(_school_clock):
+		return _school_clock
+	if is_inside_tree():
+		_school_clock = get_node_or_null("/root/SchoolClock")
+	return _school_clock
+
+
+func _connect_school_clock() -> void:
+	var clock: Node = _get_school_clock()
+	if clock != null and clock.has_signal("period_changed"):
+		if not clock.is_connected("period_changed", _on_period_changed):
+			clock.connect("period_changed", _on_period_changed)
+
+
+func _get_active_rooms() -> Array[String]:
+	var clock: Node = _get_school_clock()
+	if clock != null and clock.has_method("get_scheduled_rooms_for_npc"):
+		var group_name: String = str(npc_data.get("group", ""))
+		var scheduled_v: Variant = clock.call("get_scheduled_rooms_for_npc", npc_id, group_name)
+		if scheduled_v is Array:
+			var scheduled_rooms: Array[String] = []
+			for r_v in scheduled_v as Array:
+				scheduled_rooms.append(str(r_v))
+			if not scheduled_rooms.is_empty():
+				return scheduled_rooms
+	return _allowed_rooms
+
+
+func _on_period_changed(_period_id: String, _period_name: String, _day: int) -> void:
+	if state != State.IDLE and state != State.WALKING:
+		return
+	if _custom_walk_active:
+		return
+	var scheduled_rooms: Array[String] = _get_active_rooms()
+	if scheduled_rooms.is_empty():
+		return
+	var current_room: String = _Nav.get_room_for_pos(global_position)
+	if current_room in scheduled_rooms:
+		if state == State.WALKING and not _path.is_empty():
+			var dest_room: String = _Nav.get_room_for_pos(_path[_path.size() - 1])
+			if dest_room in scheduled_rooms:
+				return
+		else:
+			return
+	_pick_roam_destination(scheduled_rooms)
+
+
+func get_current_destination() -> Vector3:
+	if state == State.WALKING and not _path.is_empty():
+		return _path[_path.size() - 1]
+	return Vector3(global_position.x, 0.0, global_position.z)
 
 
 func setup(id: String, player_ref: Node3D) -> void:
@@ -438,14 +497,17 @@ func get_camera_framing() -> Dictionary:
 	return {"pos": cam_pos, "target": look_at_pt}
 
 
-func _pick_roam_destination() -> void:
+func _pick_roam_destination(target_rooms_override: Array[String] = []) -> void:
+	var rooms: Array[String] = target_rooms_override if not target_rooms_override.is_empty() else _get_active_rooms()
+	var is_period_transition: bool = not target_rooms_override.is_empty()
 	var best_target: Vector3 = Vector3.ZERO
 	var found: bool = false
 	var all_npcs: Array[Node] = get_tree().get_nodes_in_group("trade_npcs")
+	var my_flat := Vector3(global_position.x, 0.0, global_position.z)
 
-	for _attempt in range(8):
-		var candidate: Vector3 = _Nav.get_random_waypoint(_allowed_rooms)
-		if candidate.distance_to(Vector3(global_position.x, 0.0, global_position.z)) < 2.4:
+	for _attempt in range(10):
+		var candidate: Vector3 = _Nav.get_random_waypoint(rooms)
+		if not is_period_transition and candidate.distance_to(my_flat) < 2.4:
 			continue
 		var crowded: bool = false
 		for other_n in all_npcs:
@@ -456,13 +518,19 @@ func _pick_roam_destination() -> void:
 			if o_flat.distance_to(candidate) < 1.15:
 				crowded = true
 				break
+			if other_n is NpcController:
+				var other_npc: NpcController = other_n as NpcController
+				var other_dest: Vector3 = other_npc.get_current_destination()
+				if other_dest.distance_to(candidate) < 1.05:
+					crowded = true
+					break
 		if not crowded:
 			best_target = candidate
 			found = true
 			break
 
 	if not found:
-		best_target = _Nav.get_random_waypoint(_allowed_rooms)
+		best_target = _Nav.get_random_waypoint(rooms)
 
 	var new_path: Array[Vector3] = _Nav.find_path(global_position, best_target)
 	if new_path.is_empty():

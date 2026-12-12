@@ -264,8 +264,8 @@ func _complete_trade_or_cancel() -> void:
 	var item_a: String = str(trade["item_a"])
 	var item_b: String = str(trade["item_b"])
 
-	# Ironclad safeguard: NEVER trade away the 1985 Golden Owl Trophy!
-	if item_a == PROTECTED_ITEM_ID or item_b == PROTECTED_ITEM_ID:
+	# Ironclad safeguard: NEVER trade away the 1985 Golden Owl Trophy or any locked-trade item!
+	if _is_item_protected_for_npc(_npc_a.npc_id, item_a) or _is_item_protected_for_npc(_npc_b.npc_id, item_b):
 		_finish_encounter()
 		return
 
@@ -321,6 +321,19 @@ func _complete_trade_or_cancel() -> void:
 	_phase_timer = CELEBRATE_DURATION
 
 
+func _is_item_protected_for_npc(npc_id: String, item_id: String) -> bool:
+	if item_id == PROTECTED_ITEM_ID:
+		return true
+	if GameData.NPCS.has(npc_id):
+		var npc_data: Dictionary = GameData.NPCS[npc_id]
+		var locked_v: Variant = npc_data.get("locked_trades", {})
+		if locked_v is Dictionary:
+			var locked_dict: Dictionary = locked_v as Dictionary
+			if locked_dict.has(item_id):
+				return true
+	return false
+
+
 func _get_tradable_items(npc_id: String) -> Array[String]:
 	var out: Array[String] = []
 	if not GameState.npc_inventories.has(npc_id):
@@ -328,7 +341,7 @@ func _get_tradable_items(npc_id: String) -> Array[String]:
 	var inv: Array = GameState.npc_inventories[npc_id]
 	for item_v in inv:
 		var item_id: String = str(item_v)
-		if item_id == PROTECTED_ITEM_ID:
+		if _is_item_protected_for_npc(npc_id, item_id):
 			continue
 		if GameData.ITEMS.has(item_id):
 			out.append(item_id)
@@ -345,13 +358,13 @@ func _find_best_trade(id_a: String, id_b: String) -> Dictionary:
 	var best_score: float = -INF
 
 	for item_a in items_a:
-		if item_a == PROTECTED_ITEM_ID:
+		if _is_item_protected_for_npc(id_a, item_a):
 			continue
 		var data_a: Dictionary = GameData.ITEMS[item_a]
 		var val_a: float = float(data_a["value"])
 
 		for item_b in items_b:
-			if item_b == PROTECTED_ITEM_ID or item_b == item_a:
+			if _is_item_protected_for_npc(id_b, item_b) or item_b == item_a:
 				continue
 			var data_b: Dictionary = GameData.ITEMS[item_b]
 			var val_b: float = float(data_b["value"])

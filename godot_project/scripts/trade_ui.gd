@@ -373,10 +373,12 @@ func _create_item_card(item_id: String, is_player: bool) -> Button:
 
 	var btn := Button.new()
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn.custom_minimum_size = Vector2(0, 66)
+	btn.custom_minimum_size = Vector2(0, 68)
 	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 	var val_str := ""
+	var locked_req: Dictionary = {}
 	if is_player:
 		var ev := GameData.evaluate_item_for_npc(item_id, _current_npc_id)
 		if ev["mult"] > 1.05:
@@ -386,13 +388,19 @@ func _create_item_card(item_id: String, is_player: bool) -> Button:
 		else:
 			val_str = "%d pts" % ev["base"]
 	else:
-		val_str = "Value: %d pts • %s" % [item["value"], item["category"]]
+		locked_req = GameData.get_locked_trade_req(_current_npc_id, item_id)
+		if not locked_req.is_empty():
+			var req_id: String = str(locked_req["required_item"])
+			var req_name: String = GameData.ITEMS[req_id]["name"]
+			val_str = "🔒 Requires: %s" % req_name
+		else:
+			val_str = "Value: %d pts • %s" % [item["value"], item["category"]]
 
 	var check := "✓ " if selected else ""
 	btn.text = "%s%s\n%s" % [check, item["name"], val_str]
 
-	var border_col: Color = item["tier_color"]
-	var bg_col := Color("#D8EFEA") if selected else Color("#FFFDF8")
+	var border_col: Color = UIStyle.COL_AMBER if not locked_req.is_empty() else item["tier_color"]
+	var bg_col := Color("#D8EFEA") if selected else (Color("#FFF7E4") if not locked_req.is_empty() else Color("#FFFDF8"))
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg_col
 	sb.set_corner_radius_all(10)
@@ -463,11 +471,35 @@ func _show_item_in_preview(item_id: String, is_player: bool) -> void:
 		else:
 			extra = "\n[color=#C8DCE4]Offer Value: %d pts[/color]" % ev["value"]
 	else:
-		extra = "\n[b][color=#FFD666]Asking Value: %d pts[/color][/b]" % item["value"]
+		var locked_req: Dictionary = GameData.get_locked_trade_req(_current_npc_id, item_id)
+		if not locked_req.is_empty():
+			var req_name: String = GameData.ITEMS[str(locked_req["required_item"])]["name"]
+			extra = "\n[b][color=#FFB84D]🔒 SPECIFIC TRADE: Requires %s[/color][/b]" % req_name
+		else:
+			extra = "\n[b][color=#FFD666]Asking Value: %d pts[/color][/b]" % item["value"]
 
 	rtl.text = "[b]%s[/b]\n[color=#%s]%s[/color] • %s%s\n[color=#C8D6DE]%s[/color]" % [
 		item["name"], hex_t, item["tier_name"].to_upper(), item["category"], extra, item["desc"]
 	]
+
+
+func _check_locked_requirements() -> Dictionary:
+	## Returns { "ok": bool, "missing_item_name": String, "reason": String, "has_locked": bool }
+	var has_locked := false
+	for npc_item_id in _selected_npc_items:
+		var req: Dictionary = GameData.get_locked_trade_req(_current_npc_id, npc_item_id)
+		if not req.is_empty():
+			has_locked = true
+			var req_id: String = str(req["required_item"])
+			if not (req_id in _selected_player_items):
+				return {
+					"ok": false,
+					"has_locked": true,
+					"missing_item_name": GameData.ITEMS[req_id]["name"],
+					"npc_item_name": GameData.ITEMS[npc_item_id]["name"],
+					"reason": str(req["reason"]),
+				}
+	return {"ok": true, "has_locked": has_locked, "missing_item_name": "", "npc_item_name": "", "reason": ""}
 
 
 func _calc_totals() -> Dictionary:
@@ -479,7 +511,13 @@ func _calc_totals() -> Dictionary:
 
 	var ask_val := 0.0
 	for item_id in _selected_npc_items:
-		ask_val += float(GameData.ITEMS[item_id]["value"])
+		# If a locked specific-item trade's exact requirement is offered, count its asking price as matched!
+		var req: Dictionary = GameData.get_locked_trade_req(_current_npc_id, item_id)
+		if not req.is_empty() and str(req["required_item"]) in _selected_player_items:
+			var req_ev := GameData.evaluate_item_for_npc(str(req["required_item"]), _current_npc_id)
+			ask_val += minf(float(GameData.ITEMS[item_id]["value"]), float(req_ev["value"]))
+		else:
+			ask_val += float(GameData.ITEMS[item_id]["value"])
 
 	return {
 		"offer": int(round(offer_val)),
@@ -491,6 +529,7 @@ func _update_deal_meter() -> void:
 	var t := _calc_totals()
 	var offer: int = t["offer"]
 	var ask: int = t["ask"]
+	var lock_check := _check_locked_requirements()
 	var fill_sb: StyleBoxFlat = _deal_bar.get_theme_stylebox("fill")
 
 	if _selected_player_items.is_empty() or _selected_npc_items.is_empty():
@@ -500,12 +539,22 @@ func _update_deal_meter() -> void:
 		fill_sb.bg_color = UIStyle.COL_SLATE_SOFT
 		return
 
+	if not bool(lock_check["ok"]):
+		_deal_bar.value = 35.0
+		_deal_summary_lbl.text = "🔒 SPECIFIC ITEM REQUIRED! %s demands: %s" % [GameData.NPCS[_current_npc_id]["name"], str(lock_check["missing_item_name"])]
+		fill_sb.bg_color = UIStyle.COL_AMBER
+		_confirm_btn.disabled = false
+		return
+
 	var ratio := float(offer) / maxf(1.0, float(ask))
 	_deal_bar.value = clampf(ratio * 100.0, 0.0, 100.0)
 
 	var bonus_txt := " (incl. +20% Haggle!)" if _haggle_bonus_mult > 1.05 else ""
 	if offer >= ask:
-		_deal_summary_lbl.text = "✓ FAIR DEAL! Your Offer: %d pts%s  vs.  Their Value: %d pts" % [offer, bonus_txt, ask]
+		if bool(lock_check["has_locked"]):
+			_deal_summary_lbl.text = "🔓 REQUIREMENT MET! Ready to complete this special trade!"
+		else:
+			_deal_summary_lbl.text = "✓ FAIR DEAL! Your Offer: %d pts%s  vs.  Their Value: %d pts" % [offer, bonus_txt, ask]
 		fill_sb.bg_color = UIStyle.COL_GREEN
 		_confirm_btn.disabled = false
 	elif ratio >= 0.82:
@@ -549,6 +598,11 @@ func _on_ask_rumor() -> void:
 
 func _on_confirm_trade() -> void:
 	if _selected_player_items.is_empty() or _selected_npc_items.is_empty():
+		return
+	var lock_check := _check_locked_requirements()
+	if not bool(lock_check["ok"]):
+		_speech_lbl.text = "🔒 \"%s\"" % str(lock_check["reason"])
+		Sfx.play("trade_reject")
 		return
 	var t := _calc_totals()
 	var npc: Dictionary = GameData.NPCS[_current_npc_id]

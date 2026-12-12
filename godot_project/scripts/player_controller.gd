@@ -6,6 +6,8 @@ signal interact_requested(npc: Node)
 signal nearest_npc_changed(npc: Node)
 signal pickup_requested(pickup: Node)
 signal nearest_pickup_changed(pickup: Node)
+signal locker_requested(locker: Node)
+signal nearest_locker_changed(locker: Node)
 
 const WALK_SPEED: float = 4.8
 const SPRINT_SPEED: float = 7.2
@@ -18,6 +20,7 @@ const CAM_PITCH_MIN: float = -48.0
 const CAM_PITCH_MAX: float = -6.0
 const NPC_INTERACT_RANGE: float = 2.75
 const PICKUP_INTERACT_RANGE: float = 2.25
+const LOCKER_INTERACT_RANGE: float = 2.40
 
 var movement_locked: bool = false
 var camera_yaw: float = 0.0
@@ -43,6 +46,7 @@ var _walk_phase: float = 0.0
 var _idle_time: float = 0.0
 var _nearest_npc: Node = null
 var _nearest_pickup: Node = null
+var _nearest_locker: Node = null
 var _torso_base_y: float = 0.49
 
 
@@ -131,6 +135,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("interact"):
 		if _nearest_pickup != null and is_instance_valid(_nearest_pickup):
 			pickup_requested.emit(_nearest_pickup)
+		elif _nearest_locker != null and is_instance_valid(_nearest_locker):
+			locker_requested.emit(_nearest_locker)
 		elif _nearest_npc != null and is_instance_valid(_nearest_npc):
 			interact_requested.emit(_nearest_npc)
 
@@ -241,20 +247,48 @@ func _detect_nearest_target() -> void:
 			best_pickup_dist = d
 			best_pickup = p3d
 
+	var best_locker: Node = null
+	var best_locker_dist: float = LOCKER_INTERACT_RANGE
+	var lockers: Array[Node] = get_tree().get_nodes_in_group("storage_lockers")
+	for locker_node: Node in lockers:
+		var l3d: Node3D = locker_node as Node3D
+		if l3d == null or not is_instance_valid(l3d):
+			continue
+		var d: float = global_position.distance_to(l3d.global_position)
+		if d < best_locker_dist:
+			best_locker_dist = d
+			best_locker = l3d
+
 	# Whichever target is closer wins focus; only one target is highlighted at a time.
 	var active_npc: Node = null
 	var active_pickup: Node = null
-	if best_pickup != null and (best_npc == null or best_pickup_dist <= best_npc_dist):
+	var active_locker: Node = null
+	var best_dist: float = 9999.0
+	if best_pickup != null and best_pickup_dist < best_dist:
+		best_dist = best_pickup_dist
 		active_pickup = best_pickup
-	elif best_npc != null:
+		active_npc = null
+		active_locker = null
+	if best_locker != null and best_locker_dist < best_dist:
+		best_dist = best_locker_dist
+		active_locker = best_locker
+		active_pickup = null
+		active_npc = null
+	if best_npc != null and best_npc_dist < best_dist:
+		best_dist = best_npc_dist
 		active_npc = best_npc
+		active_pickup = null
+		active_locker = null
 
 	var prev_npc: Node = _nearest_npc if is_instance_valid(_nearest_npc) else null
 	var prev_pickup: Node = _nearest_pickup if is_instance_valid(_nearest_pickup) else null
+	var prev_locker: Node = _nearest_locker if is_instance_valid(_nearest_locker) else null
 	var npc_was_freed: bool = (_nearest_npc != null and not is_instance_valid(_nearest_npc))
 	var pickup_was_freed: bool = (_nearest_pickup != null and not is_instance_valid(_nearest_pickup))
+	var locker_was_freed: bool = (_nearest_locker != null and not is_instance_valid(_nearest_locker))
 	var npc_changed: bool = (active_npc != prev_npc) or npc_was_freed
 	var pickup_changed: bool = (active_pickup != prev_pickup) or pickup_was_freed
+	var locker_changed: bool = (active_locker != prev_locker) or locker_was_freed
 
 	# Clear outgoing targets first so HUD receives null before any new active target.
 	if npc_changed and active_npc == null:
@@ -268,6 +302,12 @@ func _detect_nearest_target() -> void:
 			prev_pickup.call("set_highlighted", false)
 		_nearest_pickup = null
 		nearest_pickup_changed.emit(null)
+
+	if locker_changed and active_locker == null:
+		if prev_locker != null and prev_locker.has_method("set_highlighted"):
+			prev_locker.call("set_highlighted", false)
+		_nearest_locker = null
+		nearest_locker_changed.emit(null)
 
 	# Activate new winning target.
 	if npc_changed and active_npc != null:
@@ -285,6 +325,14 @@ func _detect_nearest_target() -> void:
 		if _nearest_pickup.has_method("set_highlighted"):
 			_nearest_pickup.call("set_highlighted", true)
 		nearest_pickup_changed.emit(_nearest_pickup)
+
+	if locker_changed and active_locker != null:
+		if prev_locker != null and prev_locker.has_method("set_highlighted"):
+			prev_locker.call("set_highlighted", false)
+		_nearest_locker = active_locker
+		if _nearest_locker.has_method("set_highlighted"):
+			_nearest_locker.call("set_highlighted", true)
+		nearest_locker_changed.emit(_nearest_locker)
 
 
 func _update_room_name() -> void:

@@ -28,11 +28,13 @@ const GROUP_COLORS := {
 
 var ITEMS: Dictionary = {}
 var NPCS: Dictionary = {}
+var MISSIONS: Array[Dictionary] = []
 
 
 func _ready() -> void:
 	_init_items()
 	_init_npcs()
+	_init_missions()
 
 
 func _add_item(id: String, display_name: String, tier: int, value: int, category: String, desc: String) -> void:
@@ -122,10 +124,22 @@ func _init_items() -> void:
 	_add_item("school_trophy", "1985 Golden Owl Trophy", 6, 250, "Prestige",
 		"The crown jewel of Sunnybrook Elementary! Gleaming gold chalice on tiered mahogany.")
 
+	# Exclusive Mission Reward Items (Tier 4 & Tier 5)
+	_add_item("golden_compass", "Golden Owl Compass", 4, 68, "Prestige",
+		"Engraved brass pocket compass awarded by Mr. Finch to Sunnybrook's sharpest explorers.")
+	_add_item("mystery_lunchbox", "Vintage Collector's Lunchbox", 4, 72, "Collectibles",
+		"Glossy retro tin lunchbox with a gleaming gold Owl crest. Chef Rosa's secret prize.")
+	_add_item("principal_medal", "Honor Roll Gold Medallion", 5, 115, "School Spirit",
+		"Draped in school teal-and-crimson ribbon. Awarded by Ms. Maple for mastering school economics.")
+	_add_item("rainbow_crystal", "Science Fair Prism Crystal", 5, 140, "Art",
+		"Multi-faceted shimmering quartz cluster on a brass stand. Gus's proudest lost-and-found treasure.")
+
 
 func _add_npc(cfg: Dictionary) -> void:
 	cfg["model"] = "res://assets/models/characters/%s.glb" % cfg["id"]
 	cfg["group_color"] = GROUP_COLORS[cfg["group"]]
+	if not cfg.has("locked_trades"):
+		cfg["locked_trades"] = {}
 	NPCS[cfg["id"]] = cfg
 
 
@@ -239,6 +253,12 @@ func _init_npcs() -> void:
 		"disliked": ["Gadgets"],
 		"wishlist": "golden_lunch_pass",
 		"items": ["gold_star_roll", "antique_globe"],
+		"locked_trades": {
+			"antique_globe": {
+				"required_item": "golden_lunch_pass",
+				"reason": "Only the legendary Golden Ticket Lunch Pass could convince me to part with my Antique Globe!",
+			},
+		},
 		"haggle_weakness": "passion",
 		"greeting": "Good morning! Teaching practical economics through trading? I love the initiative—let's see what you have.",
 		"rumor": "Principal Vance has admired my Antique Brass Desk Globe for years... though I'd only part with it for something truly golden!",
@@ -297,6 +317,12 @@ func _init_npcs() -> void:
 		"disliked": ["Snacks"],
 		"wishlist": "antique_globe",
 		"items": ["golden_fountain_pen", "school_trophy"],
+		"locked_trades": {
+			"school_trophy": {
+				"required_item": "antique_globe",
+				"reason": "The 1985 Golden Owl Trophy can only be traded for Ms. Maple's Antique Brass Desk Globe!",
+			},
+		},
 		"haggle_weakness": "rarity",
 		"greeting": "Ah, our enterprising 5th grader! Eyeing the 1985 Golden Owl Trophy? Impress me with an extraordinary trade.",
 		"rumor": "Only the finest Prestigious heirloom—like Ms. Maple's Antique Brass Desk Globe—could rival my office collection.",
@@ -316,6 +342,12 @@ func _init_npcs() -> void:
 		"disliked": ["Art"],
 		"wishlist": "vip_hall_pass",
 		"items": ["deluxe_yoyo", "walkie_talkie"],
+		"locked_trades": {
+			"walkie_talkie": {
+				"required_item": "vip_hall_pass",
+				"reason": "Official hallway gear only—bring me a Brass-Trimmed VIP Pass!",
+			},
+		},
 		"haggle_weakness": "rarity",
 		"greeting": "Walking—not running—in my hallway, good. Yes, I confiscate... I mean, 'collect' rare items. Want to trade?",
 		"rumor": "If you ever snag a Brass-Trimmed VIP Pass or a Custodian's Keyring, bring it straight to me.",
@@ -355,6 +387,12 @@ func _init_npcs() -> void:
 		"disliked": ["Snacks"],
 		"wishlist": "prism_markers",
 		"items": ["cinnamon_roll", "golden_lunch_pass"],
+		"locked_trades": {
+			"golden_lunch_pass": {
+				"required_item": "retro_handheld",
+				"reason": "My nephew's birthday is tomorrow—I'll ONLY trade this for a Retro Pocket Console!",
+			},
+		},
 		"haggle_weakness": "passion",
 		"greeting": "Hola, kiddo! Smell those fresh cinnamon rolls? Bring me colorful art or cool gadgets—my nephew loves retro games!",
 		"rumor": "If you find Sam's Retro Pocket Console, bring it right here—I'll trade my Golden Ticket Lunch Pass for it!",
@@ -399,6 +437,62 @@ func _init_npcs() -> void:
 		"accept": "Just what the nurse ordered! Happy trading!",
 		"reject": "Hmm, let's keep things balanced—I especially appreciate a good Book or cozy Snack item.",
 	})
+
+
+func _init_missions() -> void:
+	MISSIONS.clear()
+	MISSIONS.append({
+		"id": "m_meet_traders",
+		"giver": "Mr. Finch",
+		"title": "Campus Networking",
+		"desc": "Meet 6 different people across Sunnybrook Elementary.",
+		"goal": 6,
+		"reward_item": "golden_compass",
+	})
+	MISSIONS.append({
+		"id": "m_find_pickups",
+		"giver": "Chef Rosa",
+		"title": "Hallway Treasure Hunter",
+		"desc": "Pick up 4 gleaming items scattered around the school.",
+		"goal": 4,
+		"reward_item": "mystery_lunchbox",
+	})
+	MISSIONS.append({
+		"id": "m_cross_groups",
+		"giver": "Ms. Maple",
+		"title": "All-School Negotiator",
+		"desc": "Complete trades with at least 3 different school groups (Student, Teacher, Administrator, Staff).",
+		"goal": 3,
+		"reward_item": "principal_medal",
+	})
+	MISSIONS.append({
+		"id": "m_locker_stash",
+		"giver": "Gus",
+		"title": "Locker Tycoon",
+		"desc": "Store at least 2 items in your Locker #104 and reach 60+ total collection value.",
+		"goal": 1,
+		"reward_item": "rainbow_crystal",
+	})
+
+
+func get_mission_by_id(mission_id: String) -> Dictionary:
+	for m: Dictionary in MISSIONS:
+		if String(m["id"]) == mission_id:
+			return m
+	return {}
+
+
+func get_locked_trade_req(npc_id: String, npc_item_id: String) -> Dictionary:
+	## Returns `{}` if unlocked, or `{required_item, reason}` if this NPC requires a specific item.
+	if not NPCS.has(npc_id):
+		return {}
+	var npc: Dictionary = NPCS[npc_id]
+	var locked_var: Variant = npc.get("locked_trades", {})
+	if locked_var is Dictionary:
+		var locked: Dictionary = locked_var as Dictionary
+		if locked.has(npc_item_id) and locked[npc_item_id] is Dictionary:
+			return (locked[npc_item_id] as Dictionary).duplicate()
+	return {}
 
 
 func evaluate_item_for_npc(item_id: String, npc_id: String) -> Dictionary:

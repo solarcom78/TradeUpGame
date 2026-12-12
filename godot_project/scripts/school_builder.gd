@@ -3,7 +3,11 @@ class_name SchoolBuilder
 ## Constructs the complete sunlit Sunnybrook Elementary 3D environment with PBR materials,
 ## architectural lighting, Blender-crafted props, room signage, dust motes, and all 14 NPCs.
 
+const StorageLockerScript := preload("res://scripts/storage_locker.gd")
+
 var npcs: Array[NpcController] = []
+var storage_locker: Node3D = null
+var _sun_light: DirectionalLight3D = null
 var _office_trophy_prop: Node3D = null
 var _mat_cache: Dictionary = {}
 var _prop_cache: Dictionary = {}
@@ -70,16 +74,16 @@ func _setup_environment_and_lighting() -> void:
 	add_child(world_env)
 
 	# Warm golden-morning sun streaming in from the South-East Courtyard!
-	var sun := DirectionalLight3D.new()
-	sun.light_color = Color("#FFF0D2")
-	sun.light_energy = 2.05
-	sun.shadow_enabled = true
-	sun.shadow_bias = 0.035
-	sun.shadow_normal_bias = 1.2
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.directional_shadow_max_distance = 55.0
-	sun.rotation_degrees = Vector3(-44.0, 36.0, 0.0)
-	add_child(sun)
+	_sun_light = DirectionalLight3D.new()
+	_sun_light.light_color = Color("#FFF0D2")
+	_sun_light.light_energy = 2.05
+	_sun_light.shadow_enabled = true
+	_sun_light.shadow_bias = 0.035
+	_sun_light.shadow_normal_bias = 1.2
+	_sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	_sun_light.directional_shadow_max_distance = 55.0
+	_sun_light.rotation_degrees = Vector3(-44.0, 36.0, 0.0)
+	add_child(_sun_light)
 
 	# Architectural warm interior room lights (creating inviting sunlit-school depth)
 	var room_lights := [
@@ -446,6 +450,10 @@ func _place_props() -> void:
 	_spawn_prop("locker_bank", Vector3(-13.6, 0, -2.62), 180.0, Vector3.ONE, Vector3(1.5, 1.9, 0.48))
 	_spawn_prop("locker_bank", Vector3(-12.0, 0, -2.62), 180.0, Vector3.ONE, Vector3(1.5, 1.9, 0.48))
 	_spawn_prop("locker_bank", Vector3(-4.2, 0, -2.62), 180.0, Vector3.ONE, Vector3(1.5, 1.9, 0.48))
+	# Personal Storage Locker #104 interactive marker right in front of locker bank (-4.2, 0, -2.62)!
+	storage_locker = StorageLockerScript.new()
+	add_child(storage_locker)
+	storage_locker.setup(Vector3(-4.2, 0.0, -2.25))
 	_spawn_prop("locker_bank", Vector3(9.8, 0, -2.62), 180.0, Vector3.ONE, Vector3(1.5, 1.9, 0.48))
 	_spawn_prop("locker_bank", Vector3(11.4, 0, -2.62), 180.0, Vector3.ONE, Vector3(1.5, 1.9, 0.48))
 	_spawn_prop("locker_bank", Vector3(13.0, 0, -2.62), 180.0, Vector3.ONE, Vector3(1.5, 1.9, 0.48))
@@ -607,3 +615,17 @@ func _spawn_npcs(player_ref: Node3D) -> void:
 func _process(delta: float) -> void:
 	if _office_trophy_prop != null and _office_trophy_prop.visible:
 		_office_trophy_prop.rotation.y += delta * 0.65
+	if _sun_light != null:
+		var clk: Node = get_node_or_null("/root/SchoolClock")
+		if clk != null and clk.has_method("get_day_progress"):
+			var p: float = float(clk.call("get_day_progress"))  # 0.0 (8 AM) -> 0.5 (Noon) -> 1.0 (4 PM)
+			var pitch_deg: float = -34.0 - sin(p * PI) * 26.0
+			var yaw_deg: float = lerpf(58.0, -48.0, p)
+			_sun_light.rotation_degrees = Vector3(pitch_deg, yaw_deg, 0.0)
+			# Crisp golden morning -> warm bright midday -> rich honey late-afternoon!
+			var morning_col := Color("#FFE8C2")
+			var noon_col := Color("#FFF7E8")
+			var afternoon_col := Color("#FFD49E")
+			var col: Color = morning_col.lerp(noon_col, minf(p * 2.0, 1.0)) if p < 0.5 else noon_col.lerp(afternoon_col, (p - 0.5) * 2.0)
+			_sun_light.light_color = col
+			_sun_light.light_energy = 1.90 + sin(p * PI) * 0.35

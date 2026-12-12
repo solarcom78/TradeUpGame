@@ -4,15 +4,18 @@ class_name GameHUD
 
 signal journal_toggled(is_open: bool)
 signal restart_requested()
+signal save_requested()
 
 var _top_bar: MarginContainer
 var _bottom_bar: VBoxContainer
 var _room_lbl: Label
+var _clock_lbl: Label
 var _progress_bar: ProgressBar
 var _progress_lbl: Label
 var _trades_lbl: Label
 var _best_item_preview: ItemPreview3D
 var _best_item_lbl: Label
+var _journal_btn: Button
 var _prompt_panel: PanelContainer
 var _prompt_lbl: Label
 var _toast_panel: PanelContainer
@@ -23,6 +26,7 @@ var _ticker_lbl: Label
 var _ticker_timer: float = 0.0
 
 var _journal_overlay: PanelContainer
+var _missions_box: VBoxContainer
 var _chain_box: VBoxContainer
 var _rumors_box: VBoxContainer
 var _directory_box: VBoxContainer
@@ -48,6 +52,8 @@ func _ready() -> void:
 	GameState.trade_completed.connect(_on_trade_completed)
 	GameState.rumor_discovered.connect(_on_rumor_discovered)
 	GameState.victory_achieved.connect(_on_victory)
+	GameState.mission_ready.connect(_on_mission_ready)
+	GameState.missions_updated.connect(_refresh_hud)
 	_refresh_hud()
 
 
@@ -86,6 +92,12 @@ func _build_hud() -> void:
 	_room_lbl.add_theme_font_size_override("font_size", 20)
 	_room_lbl.add_theme_color_override("font_color", Color("#FAF7F0"))
 	room_vb.add_child(_room_lbl)
+
+	_clock_lbl = Label.new()
+	_clock_lbl.text = "🕒 Day 1 • 8:00 AM • Morning Arrival"
+	_clock_lbl.add_theme_font_size_override("font_size", 12)
+	_clock_lbl.add_theme_color_override("font_color", Color("#9EE6DC"))
+	room_vb.add_child(_clock_lbl)
 
 	# Legend mini-row
 	var leg := HBoxContainer.new()
@@ -165,11 +177,11 @@ func _build_hud() -> void:
 	_best_item_lbl.add_theme_color_override("font_color", Color("#FAF6EC"))
 	item_vb.add_child(_best_item_lbl)
 
-	var journal_btn := Button.new()
-	journal_btn.text = "📖 Journal & Rumors [Tab]"
-	UIStyle.style_button(journal_btn, UIStyle.COL_TEAL, Color.WHITE, 8, 12)
-	journal_btn.pressed.connect(toggle_journal)
-	item_vb.add_child(journal_btn)
+	_journal_btn = Button.new()
+	_journal_btn.text = "📖 Journal & Missions [Tab]"
+	UIStyle.style_button(_journal_btn, UIStyle.COL_TEAL, Color.WHITE, 8, 12)
+	_journal_btn.pressed.connect(toggle_journal)
+	item_vb.add_child(_journal_btn)
 
 	# --- TOAST NOTIFICATION (Perfectly Centered Upper-Top!) ---
 	var toast_wrap := CenterContainer.new()
@@ -223,7 +235,7 @@ func _build_hud() -> void:
 	ctrl_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bottom_bar.add_child(ctrl_center)
 
-	var ctrl_pill := UIStyle.make_pill("WASD: Move  •  Arrow Keys / Right-Drag: Camera  •  Shift: Sprint  •  E / Space: Trade / Pick Up  •  Tab: Journal", Color(0.10, 0.16, 0.20, 0.72), Color("#E6E2D8"), 12)
+	var ctrl_pill := UIStyle.make_pill("WASD: Move  •  Arrows / Right-Drag: Camera  •  E: Trade / Pick Up / Locker  •  M: Map  •  Tab: Journal", Color(0.10, 0.16, 0.20, 0.72), Color("#E6E2D8"), 12)
 	ctrl_center.add_child(ctrl_pill)
 
 	# --- LIVE SCHOOL TRADE TICKER (Bottom-Left Ambient Feed for Autonomous NPC Trades!) ---
@@ -304,28 +316,49 @@ func _build_journal_overlay() -> void:
 	_journal_overlay.add_child(vb)
 
 	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
 	vb.add_child(head)
 
 	var title := Label.new()
-	title.text = "📖 Sunnybrook Trade-Up Journal & School Directory"
+	title.text = "📖 Sunnybrook Journal, Missions & Directory"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_font_size_override("font_size", 21)
 	title.add_theme_color_override("font_color", UIStyle.COL_SLATE)
 	head.add_child(title)
 
+	var save_btn := Button.new()
+	save_btn.text = "💾 Save Now"
+	UIStyle.style_button(save_btn, UIStyle.COL_GREEN, Color.WHITE, 10, 13)
+	save_btn.pressed.connect(func():
+		Sfx.play("click")
+		save_requested.emit()
+	)
+	head.add_child(save_btn)
+
+	var reset_btn := Button.new()
+	reset_btn.text = "↻ New Game"
+	UIStyle.style_button(reset_btn, UIStyle.COL_CORAL, Color.WHITE, 10, 13)
+	reset_btn.pressed.connect(func():
+		Sfx.play("click")
+		toggle_journal()
+		restart_requested.emit()
+	)
+	head.add_child(reset_btn)
+
 	var close := Button.new()
 	close.text = "✕ Close [Tab]"
-	UIStyle.style_button(close, UIStyle.COL_SLATE_SOFT, Color.WHITE, 10, 14)
+	UIStyle.style_button(close, UIStyle.COL_SLATE_SOFT, Color.WHITE, 10, 13)
 	close.pressed.connect(toggle_journal)
 	head.add_child(close)
 
 	var cols := HBoxContainer.new()
 	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cols.add_theme_constant_override("separation", 14)
+	cols.add_theme_constant_override("separation", 12)
 	vb.add_child(cols)
 
-	_chain_box = _make_journal_column(cols, "📈 YOUR TRADE-UP CHAIN")
-	_rumors_box = _make_journal_column(cols, "💬 SCHOOL RUMORS & TIPS")
+	_missions_box = _make_journal_column(cols, "🏆 MISSIONS & SPECIAL REWARDS")
+	_chain_box = _make_journal_column(cols, "📈 TRADES & SCHOOL BUZZ")
+	_rumors_box = _make_journal_column(cols, "💬 RUMORS & TIPS")
 	_directory_box = _make_journal_column(cols, "🏫 SCHOOL TRADERS (14)")
 
 
@@ -445,15 +478,89 @@ func _refresh_hud() -> void:
 	_trades_lbl.text = "Trades: %d  •  Items: %d" % [GameState.trade_history.size(), GameState.player_inventory.size()]
 
 	_best_item_preview.set_item(best_id)
-	_best_item_lbl.text = "%s\n%d pts (%d in bag)" % [best_name, best_val, GameState.player_inventory.size()]
+	var locker_cnt: int = GameState.locker_inventory.size()
+	var bag_str := "%d bag • %d locker" % [GameState.player_inventory.size(), locker_cnt] if locker_cnt > 0 else "%d in bag" % GameState.player_inventory.size()
+	_best_item_lbl.text = "%s\n%d pts (%s)" % [best_name, best_val, bag_str]
+
+	# Highlight Journal button when a mission reward is ready to claim!
+	var ready_count := 0
+	for m in GameData.MISSIONS:
+		var st: Dictionary = GameState.get_mission_status(str(m["id"]))
+		if bool(st["completed"]) and not bool(st["claimed"]):
+			ready_count += 1
+	if _journal_btn != null:
+		if ready_count > 0:
+			_journal_btn.text = "🏆 Claim Mission (%d) [Tab]" % ready_count
+			UIStyle.style_button(_journal_btn, UIStyle.COL_AMBER, UIStyle.COL_SLATE, 8, 12)
+		else:
+			_journal_btn.text = "📖 Journal & Missions [Tab]"
+			UIStyle.style_button(_journal_btn, UIStyle.COL_TEAL, Color.WHITE, 8, 12)
+
 	if journal_open:
 		_refresh_journal()
 
 
 func _refresh_journal() -> void:
-	for box in [_chain_box, _rumors_box, _directory_box]:
+	for box in [_missions_box, _chain_box, _rumors_box, _directory_box]:
 		for c in box.get_children():
 			c.queue_free()
+
+	# 0. Missions & Special Reward Items
+	for m in GameData.MISSIONS:
+		var mid: String = str(m["id"])
+		var st: Dictionary = GameState.get_mission_status(mid)
+		var reward_id: String = str(m["reward_item"])
+		var reward_item: Dictionary = GameData.ITEMS[reward_id]
+		var claimed: bool = bool(st["claimed"])
+		var completed: bool = bool(st["completed"])
+
+		var card_bg := Color("#E4F4EB") if claimed else (Color("#FFF4D4") if completed else Color("#F6F0E4"))
+		var card_border := UIStyle.COL_GREEN if claimed else (UIStyle.COL_AMBER if completed else UIStyle.COL_BORDER)
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", UIStyle.panel_box(card_bg, 10, card_border, 2 if completed and not claimed else 1, false))
+		_missions_box.add_child(card)
+
+		var mvb := VBoxContainer.new()
+		mvb.add_theme_constant_override("separation", 4)
+		card.add_child(mvb)
+
+		var mtitle := Label.new()
+		mtitle.text = "%s (%s)" % [str(m["title"]), str(m["giver"])]
+		mtitle.add_theme_font_size_override("font_size", 13)
+		mtitle.add_theme_color_override("font_color", UIStyle.COL_SLATE)
+		mvb.add_child(mtitle)
+
+		var mdesc := Label.new()
+		mdesc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		mdesc.text = str(m["desc"])
+		mdesc.add_theme_font_size_override("font_size", 11)
+		mdesc.add_theme_color_override("font_color", UIStyle.COL_SLATE_SOFT)
+		mvb.add_child(mdesc)
+
+		var mprog := Label.new()
+		mprog.text = "Progress: %d / %d  •  Reward: %s (%d pts)" % [int(st["progress"]), int(st["goal"]), str(reward_item["name"]), int(reward_item["value"])]
+		mprog.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		mprog.add_theme_font_size_override("font_size", 11)
+		mprog.add_theme_color_override("font_color", UIStyle.COL_TEAL)
+		mvb.add_child(mprog)
+
+		if claimed:
+			var done_lbl := Label.new()
+			done_lbl.text = "✓ Reward Claimed!"
+			done_lbl.add_theme_font_size_override("font_size", 12)
+			done_lbl.add_theme_color_override("font_color", UIStyle.COL_GREEN)
+			mvb.add_child(done_lbl)
+		elif completed:
+			var claim_btn := Button.new()
+			claim_btn.text = "★ Claim %s!" % str(reward_item["name"])
+			UIStyle.style_button(claim_btn, UIStyle.COL_AMBER, UIStyle.COL_SLATE, 8, 12)
+			claim_btn.pressed.connect(func():
+				if GameState.claim_mission(mid):
+					Sfx.play("mission_complete")
+					show_toast("🏆 Mission Complete! Earned special item: %s!" % str(reward_item["name"]))
+					_refresh_hud()
+			)
+			mvb.add_child(claim_btn)
 
 	# 1. Trade-up chain
 	if GameState.trade_history.is_empty():
@@ -548,6 +655,7 @@ func toggle_journal() -> void:
 var _in_trade_mode: bool = false
 var _prompt_npc: Node = null
 var _prompt_pickup: Node = null
+var _prompt_locker: Node = null
 
 
 func set_trade_mode(active: bool) -> void:
@@ -570,10 +678,18 @@ func set_nearby_pickup(pickup: Node) -> void:
 	_refresh_prompt()
 
 
+func set_nearby_locker(locker: Node) -> void:
+	_prompt_locker = locker
+	_refresh_prompt()
+
+
 func _refresh_prompt() -> void:
 	if _prompt_pickup != null and is_instance_valid(_prompt_pickup):
 		var item: Dictionary = GameData.ITEMS[_prompt_pickup.item_id]
 		_prompt_lbl.text = "✦ Press [E] to Pick Up %s (%d pts • %s)" % [item["name"], item["value"], item["category"]]
+		_prompt_panel.visible = true
+	elif _prompt_locker != null and is_instance_valid(_prompt_locker):
+		_prompt_lbl.text = "🔒 Press [E] to Open Your Locker #104 (%d items stored)" % GameState.locker_inventory.size()
 		_prompt_panel.visible = true
 	elif _prompt_npc != null and is_instance_valid(_prompt_npc):
 		var d: Dictionary = _prompt_npc.npc_data
@@ -613,6 +729,14 @@ func _on_rumor_discovered(npc_id: String) -> void:
 	show_toast("💬 New school tip logged from %s! Press [Tab] for Journal." % npc["name"])
 
 
+func _on_mission_ready(mission_id: String) -> void:
+	var m: Dictionary = GameData.get_mission_by_id(mission_id)
+	if not m.is_empty():
+		Sfx.play("mission_complete")
+		show_toast("🏆 Mission Ready: %s! Press [Tab] to claim your special item!" % str(m["title"]))
+	_refresh_hud()
+
+
 func _on_victory() -> void:
 	Sfx.play("victory")
 	_victory_preview.set_item("school_trophy")
@@ -629,6 +753,9 @@ func _on_victory() -> void:
 
 func _process(delta: float) -> void:
 	_room_lbl.text = GameState.current_room
+	var clk: Node = get_node_or_null("/root/SchoolClock")
+	if clk != null and _clock_lbl != null:
+		_clock_lbl.text = "🕒 Day %d • %s • %s" % [int(clk.get("day")), str(clk.call("get_formatted_time")), str(clk.call("get_period_name"))]
 	if _toast_timer > 0.0:
 		_toast_timer -= delta
 		if _toast_timer <= 0.0:
