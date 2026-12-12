@@ -1,6 +1,7 @@
-# Godot 4 generated cache
+# Godot 4 generated cache & local export builds
 godot_project/.godot/
 godot_project/*.translation
+build/
 
 # macOS / OS
 .DS_Store
