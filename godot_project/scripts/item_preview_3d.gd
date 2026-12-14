@@ -9,6 +9,7 @@ var _current_model: Node3D
 var _current_item_id: String = ""
 var _spin_speed: float = 0.85
 var _bob_time: float = 0.0
+var _web_render_accum: float = 0.0
 var _pedestal_ring: MeshInstance3D
 
 
@@ -20,12 +21,13 @@ func _init(size_px: Vector2i = Vector2i(220, 220)) -> void:
 
 
 func _build_studio(size_px: Vector2i) -> void:
+	var is_web: bool = OS.has_feature("web")
 	_viewport = SubViewport.new()
 	_viewport.size = size_px
 	_viewport.own_world_3d = true
 	_viewport.transparent_bg = true
-	_viewport.msaa_3d = Viewport.MSAA_4X
-	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_viewport.msaa_3d = Viewport.MSAA_DISABLED if is_web else Viewport.MSAA_4X
+	_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(_viewport)
 
 	var root := Node3D.new()
@@ -120,10 +122,28 @@ func set_item(item_id: String) -> void:
 		_pivot.add_child(_current_model)
 		# Normalize rotation for crisp front-3/4 view
 		_pivot.rotation = Vector3(0.08, 0.45, 0.0)
+		if _viewport != null and OS.has_feature("web"):
+			_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
 func _process(delta: float) -> void:
-	if _current_model != null:
-		_bob_time += delta
-		_pivot.rotation.y += delta * _spin_speed
-		_pivot.position.y = sin(_bob_time * 2.1) * 0.018
+	var active: bool = _current_model != null and is_visible_in_tree()
+	if not active:
+		if _viewport != null and _viewport.render_target_update_mode != SubViewport.UPDATE_DISABLED:
+			_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		return
+
+	_bob_time += delta
+	_pivot.rotation.y += delta * _spin_speed
+	_pivot.position.y = sin(_bob_time * 2.1) * 0.018
+
+	if _viewport != null:
+		if OS.has_feature("web"):
+			# Render tiny 3D preview turntables at ~20 FPS on Web to eliminate WebGL2 context-switch stalls on laptops!
+			_web_render_accum += delta
+			if _web_render_accum >= 0.05:
+				_web_render_accum = 0.0
+				_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+		else:
+			if _viewport.render_target_update_mode != SubViewport.UPDATE_ALWAYS:
+				_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS

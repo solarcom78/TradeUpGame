@@ -32,7 +32,8 @@ func _on_inventory_changed() -> void:
 
 
 func _setup_environment_and_lighting() -> void:
-	# Crisp golden-morning sky + ACES Filmic tonemapping + SSAO + subtle Glow
+	var is_web: bool = OS.has_feature("web")
+	# Crisp golden-morning sky + ACES Filmic tonemapping (+ SSAO & Glow on Desktop)
 	var world_env := WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
@@ -48,23 +49,24 @@ func _setup_environment_and_lighting() -> void:
 
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_color = Color("#FFF4E4")
-	env.ambient_light_energy = 0.58
+	env.ambient_light_energy = 0.72 if is_web else 0.58
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 1.06
 	env.tonemap_white = 4.0
 
-	env.ssao_enabled = true
-	env.ssao_radius = 0.85
-	env.ssao_intensity = 1.45
-	env.ssao_power = 1.5
+	if not is_web:
+		env.ssao_enabled = true
+		env.ssao_radius = 0.85
+		env.ssao_intensity = 1.45
+		env.ssao_power = 1.5
 
-	env.glow_enabled = true
-	env.glow_intensity = 0.35
-	env.glow_strength = 0.72
-	env.glow_bloom = 0.14
-	env.glow_hdr_threshold = 1.05
+		env.glow_enabled = true
+		env.glow_intensity = 0.35
+		env.glow_strength = 0.72
+		env.glow_bloom = 0.14
+		env.glow_hdr_threshold = 1.05
 
 	env.adjustment_enabled = true
 	env.adjustment_saturation = 1.08
@@ -78,35 +80,47 @@ func _setup_environment_and_lighting() -> void:
 	_sun_light.light_color = Color("#FFF0D2")
 	_sun_light.light_energy = 2.05
 	_sun_light.shadow_enabled = true
-	_sun_light.shadow_bias = 0.035
+	_sun_light.shadow_bias = 0.045 if is_web else 0.035
 	_sun_light.shadow_normal_bias = 1.2
-	_sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	_sun_light.directional_shadow_max_distance = 55.0
+	_sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if is_web else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	_sun_light.directional_shadow_max_distance = 38.0 if is_web else 55.0
 	_sun_light.rotation_degrees = Vector3(-44.0, 36.0, 0.0)
 	add_child(_sun_light)
 
-	# Architectural warm interior room lights (creating inviting sunlit-school depth)
-	var room_lights := [
-		# Main Hallway strip
-		[Vector3(-10.0, 3.35, 0.0), Color("#FFF3DE"), 2.2, 11.0, false],
-		[Vector3(-3.0, 3.35, 0.0), Color("#FFF5E4"), 2.3, 11.0, false],
-		[Vector3(4.0, 3.35, 0.0), Color("#FFF3DE"), 2.3, 11.0, false],
-		[Vector3(11.0, 3.35, 0.0), Color("#FFF5E4"), 2.1, 10.5, false],
-		# Classroom 101
-		[Vector3(-9.2, 3.35, -7.6), Color("#FFF4E2"), 3.0, 13.5, true],
-		# Library Nook
-		[Vector3(0.0, 3.35, -7.8), Color("#FFE9C8"), 2.4, 10.0, false],
-		# Front Reception & Principal's Office
-		[Vector3(5.6, 3.35, -7.5), Color("#FFF3DC"), 2.4, 10.0, false],
-		[Vector3(11.6, 3.35, -7.8), Color("#FFEBCA"), 2.9, 11.0, true],
-		[Vector3(11.4, 2.25, -6.4), Color("#FFF4DE"), 1.65, 6.5, false],
-		# Cafeteria
-		[Vector3(-8.5, 3.35, 7.6), Color("#FFF4E4"), 3.2, 14.0, true],
-		# Custodian's Corner
-		[Vector3(2.0, 3.35, 6.8), Color("#FFF0D8"), 2.1, 9.0, false],
-		# Trophy case accent light!
-		[Vector3(3.5, 2.35, -2.2), Color("#FFE294"), 1.6, 4.5, false],
-	]
+	# Architectural warm interior room lights (lean non-shadow set on WebGL2 for silky 60 FPS on Windows laptops!)
+	var room_lights: Array = []
+	if is_web:
+		room_lights = [
+			[Vector3(-6.0, 3.5, 0.0), Color("#FFF4E0"), 2.1, 14.0, false],
+			[Vector3(6.5, 3.5, 0.0), Color("#FFF4E0"), 2.1, 14.0, false],
+			[Vector3(-9.2, 3.5, -7.6), Color("#FFF4E2"), 2.6, 14.5, false],
+			[Vector3(1.5, 3.5, -7.8), Color("#FFEED2"), 2.2, 12.5, false],
+			[Vector3(11.4, 3.4, -7.5), Color("#FFEFD4"), 2.6, 13.0, false],
+			[Vector3(-8.5, 3.5, 7.6), Color("#FFF4E4"), 2.8, 15.0, false],
+			[Vector3(2.0, 3.4, 6.8), Color("#FFF0D8"), 1.9, 10.0, false],
+		]
+	else:
+		room_lights = [
+			# Main Hallway strip
+			[Vector3(-10.0, 3.35, 0.0), Color("#FFF3DE"), 2.2, 11.0, false],
+			[Vector3(-3.0, 3.35, 0.0), Color("#FFF5E4"), 2.3, 11.0, false],
+			[Vector3(4.0, 3.35, 0.0), Color("#FFF3DE"), 2.3, 11.0, false],
+			[Vector3(11.0, 3.35, 0.0), Color("#FFF5E4"), 2.1, 10.5, false],
+			# Classroom 101
+			[Vector3(-9.2, 3.35, -7.6), Color("#FFF4E2"), 3.0, 13.5, true],
+			# Library Nook
+			[Vector3(0.0, 3.35, -7.8), Color("#FFE9C8"), 2.4, 10.0, false],
+			# Front Reception & Principal's Office
+			[Vector3(5.6, 3.35, -7.5), Color("#FFF3DC"), 2.4, 10.0, false],
+			[Vector3(11.6, 3.35, -7.8), Color("#FFEBCA"), 2.9, 11.0, true],
+			[Vector3(11.4, 2.25, -6.4), Color("#FFF4DE"), 1.65, 6.5, false],
+			# Cafeteria
+			[Vector3(-8.5, 3.35, 7.6), Color("#FFF4E4"), 3.2, 14.0, true],
+			# Custodian's Corner
+			[Vector3(2.0, 3.35, 6.8), Color("#FFF0D8"), 2.1, 9.0, false],
+			# Trophy case accent light!
+			[Vector3(3.5, 2.35, -2.2), Color("#FFE294"), 1.6, 4.5, false],
+		]
 	for spec in room_lights:
 		var omni := OmniLight3D.new()
 		omni.position = spec[0]
@@ -571,7 +585,7 @@ func _place_props() -> void:
 func _spawn_dust_motes() -> void:
 	## Subtle golden floating dust motes catching warm morning light in the hallway & courtyard!
 	var gp := GPUParticles3D.new()
-	gp.amount = 110
+	gp.amount = 36 if OS.has_feature("web") else 110
 	gp.lifetime = 6.5
 	gp.position = Vector3(1.0, 1.9, 2.0)
 

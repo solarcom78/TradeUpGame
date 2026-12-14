@@ -67,7 +67,8 @@ func setup(id: String, world_pos: Vector3) -> void:
 	_build_halo_ring()
 	_build_item_model(model_path, id)
 	_build_sparkles()
-	_build_glint_light()
+	if not OS.has_feature("web"):
+		_build_glint_light()
 	_build_prompt_labels(item_name, tier_name, item_value, item_category)
 
 
@@ -134,7 +135,7 @@ func _build_item_model(model_path: String, id: String) -> void:
 
 func _build_sparkles() -> void:
 	_sparkles = GPUParticles3D.new()
-	_sparkles.amount = 14
+	_sparkles.amount = 6 if OS.has_feature("web") else 14
 	_sparkles.lifetime = 1.55
 	_sparkles.preprocess = 0.8
 	_sparkles.position = Vector3(0.0, 0.10, 0.0)
